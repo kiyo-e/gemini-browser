@@ -23,9 +23,12 @@ export async function GET(request: Request) {
     searchParams.get("goal"),
   ];
 
-  if (!sessionId || !goal) {
+  const STAGEHAND_ENV = process.env.STAGEHAND_ENV ?? "BROWSERBASE";
+  const isLocal = STAGEHAND_ENV === "LOCAL";
+
+  if (!goal || (!isLocal && !sessionId)) {
     return new Response(
-      JSON.stringify({ error: "Missing required params: sessionId and goal" }),
+      JSON.stringify({ error: "Missing required params: " + (!goal ? "goal" : "sessionId (required for Browserbase)") }),
       {
         status: 400,
         headers: { "Content-Type": "application/json" },
@@ -107,21 +110,37 @@ export async function GET(request: Request) {
       const logger = createStagehandUserLogger(send, { forwardStepEvents: false });
 
       const stagehand = new Stagehand({
-        env: "BROWSERBASE",
-        browserbaseSessionID: sessionId,
+        env: isLocal ? "LOCAL" : "BROWSERBASE",
+        ...(isLocal
+          ? {
+              // Local Chrome/Chromium on your machine
+              localBrowserLaunchOptions: {
+                headless: false,
+                devtools: true,
+                executablePath: process.env.STAGEHAND_CHROME_EXE,
+                ...(process.env.STAGEHAND_CDP_URL
+                  ? { cdpUrl: process.env.STAGEHAND_CDP_URL }
+                  : {}),
+                viewport: { width: 1288, height: 711 },
+              },
+            }
+          : {
+              // Remote Browserbase
+              browserbaseSessionID: sessionId!,
+              browserbaseSessionCreateParams: {
+                projectId: process.env.BROWSERBASE_PROJECT_ID!,
+                proxies: true,
+                browserSettings: {
+                  viewport: {
+                    width: 1288,
+                    height: 711,
+                  },
+                },
+              },
+            }),
         modelName: "openai/gpt-4o",
         modelClientOptions: {
           apiKey: process.env.OPENAI_API_KEY,
-        },
-        browserbaseSessionCreateParams: {
-          projectId: process.env.BROWSERBASE_PROJECT_ID!,
-          proxies: true,
-          browserSettings: {
-            viewport: {
-              width: 1288,
-              height: 711,
-            },
-          },
         },
         useAPI: false,
         verbose: 2,
@@ -135,7 +154,7 @@ export async function GET(request: Request) {
         console.log(`[SSE] Stagehand initialized`, init);
 
         send("start", {
-          sessionId,
+          sessionId: isLocal ? "local" : sessionId,
           goal,
           model: "gemini-2.5-computer-use-preview-10-2025",
           init,

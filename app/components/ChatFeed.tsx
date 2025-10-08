@@ -21,6 +21,10 @@ export default function ChatFeed({
   initialMessage,
   onClose,
 }: ChatFeedProps) {
+  // Design doc reference: see README.md "Features" and "Tech Stack" sections for the end-to-end flow.
+  // Related components: BrowserSessionContainer (remote or local browser view), BrowserTabs (session navigation), SessionControls (lifecycle controls).
+  // Build-time flag from env to switch Browserbase vs Local
+  const IS_LOCAL = process.env.NEXT_PUBLIC_STAGEHAND_ENV === "LOCAL";
   const renderCount = useRef(0);
   renderCount.current++;
   console.log(`[ChatFeed] Component rendered #${renderCount.current} with initialMessage: "${initialMessage?.substring(0, 50)}..."`);
@@ -173,7 +177,7 @@ export default function ChatFeed({
     console.log("Agent completed with payload:", payload);
     setHasEnded(true);
     // Terminate session
-    if (uiState.sessionId) {
+    if (!IS_LOCAL && uiState.sessionId) {
       fetch("/api/session", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -182,7 +186,7 @@ export default function ChatFeed({
         console.log("Error during session termination (can be ignored):", error);
       });
     }
-  }, [uiState.sessionId]);
+  }, [IS_LOCAL, uiState.sessionId]);
 
   const handleError = useCallback((errorMessage: string) => {
     console.error("Agent stream error:", errorMessage);
@@ -196,6 +200,7 @@ export default function ChatFeed({
     connectUrl,
     steps,
     isFinished,
+    stop,
   } = useAgentStream({
     sessionId: null,
     goal: initialMessage,
@@ -204,6 +209,11 @@ export default function ChatFeed({
     onError: handleError,
   });
   const agentFinished = isFinished || hasEnded;
+
+  const handleStop = useCallback(() => {
+    stop();
+    handleDone();
+  }, [handleDone, stop]);
 
   // Update UI state when hook state changes
   useEffect(() => {
@@ -283,7 +293,7 @@ export default function ChatFeed({
             {/* Main browser area */}
             <div className="w-full md:flex-[2] gap-y-2 p-4 md:p-6 md:border-l border-[#CAC8C7] order-first md:order-last flex flex-col items-center justify-center sticky top-0 z-20 bg-white">
               {/* Tabs */}
-              {!agentFinished && uiState.sessionId && (
+              {!IS_LOCAL && !agentFinished && uiState.sessionId && (
                 <BrowserTabs
                   sessionId={uiState.sessionId}
                   activePage={activePage}
@@ -291,21 +301,30 @@ export default function ChatFeed({
                 />
               )}
 
-              <BrowserSessionContainer
-                sessionUrl={activePageUrl}
-                isVisible={true}
-                isCompleted={agentFinished}
-                initialMessage={initialMessage || undefined}
-                sessionTime={sessionTime}
-                onStop={handleDone}
-                onRestart={onClose}
-              />
+              {!IS_LOCAL ? (
+                <BrowserSessionContainer
+                  sessionUrl={activePageUrl}
+                  isVisible={true}
+                  isCompleted={agentFinished}
+                  initialMessage={initialMessage || undefined}
+                  sessionTime={sessionTime}
+                  onStop={handleStop}
+                  onRestart={onClose}
+                />
+              ) : (
+                <div className="w-full max-w-[1000px] h-[250px] md:h-[600px] border border-[#CAC8C7] shadow-sm flex items-center justify-center text-sm text-[#2E191E] bg-[rgba(245,240,255,0.4)]">
+                  <div className="p-4 text-center">
+                    <p className="font-semibold">Running on your local Chrome</p>
+                    <p className="opacity-80 mt-1">The agent is controlling a browser window on this machine. Progress and reasoning appear in the chat on the right.</p>
+                  </div>
+                </div>
+              )}
 
               {!agentFinished && (
                 <div className="mt-4 md:hidden flex justify-center items-center space-x-1 text-sm text-[#2E191E]">
                   <SessionControls
                     sessionTime={sessionTime}
-                    onStop={handleDone}
+                    onStop={handleStop}
                   />
                 </div>
               )}
@@ -357,7 +376,7 @@ export default function ChatFeed({
                 setUserInput={setUserInput}
                 onSubmit={async (input: string) => {
                   if (["quit", "exit", "bye"].includes(input.toLowerCase())) {
-                    handleDone();
+                    handleStop();
                     return;
                   }
                   await handleUserInput(input);

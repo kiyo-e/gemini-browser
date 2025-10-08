@@ -10,6 +10,9 @@ import {
   LogEvent,
 } from "@/app/types/Agent";
 
+// Build-time injected by Next.js
+const IS_LOCAL = process.env.NEXT_PUBLIC_STAGEHAND_ENV === "LOCAL";
+
 // Global trackers to avoid duplicate session creation in React Strict Mode
 // by sharing a single in-flight promise across mounts for the same goal.
 const sessionCreationPromises = new Map<
@@ -128,13 +131,15 @@ export function useAgentStream({
     const initializeStream = async () => {
       let currentSessionId = sessionId;
 
-      // If no sessionId provided, create or reuse a session via shared promise
+      // If no sessionId provided and NOT local, create or reuse a Browserbase session
       if (!currentSessionId) {
         try {
           setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
           let promise = sessionCreationPromises.get(goal);
-          if (!promise) {
+          if (IS_LOCAL) {
+            // Skip session creation entirely in LOCAL mode
+          } else if (!promise) {
             promise = (async () => {
               // Detect timezone using moment-timezone for cleaner abbreviations
               const getTimezoneAbbreviation = () => {
@@ -180,16 +185,24 @@ export function useAgentStream({
             sessionCreationPromises.set(goal, promise);
           }
 
-          const result = await promise;
-          if (cancelled) return;
+          if (!IS_LOCAL) {
+            const result = await promise!;
+            if (cancelled) return;
 
-          currentSessionId = result.sessionId;
-          setState((prev) => ({
-            ...prev,
-            sessionId: result.sessionId,
-            sessionUrl: result.sessionUrl,
-            connectUrl: result.connectUrl,
-          }));
+            currentSessionId = result.sessionId;
+            setState((prev) => ({
+              ...prev,
+              sessionId: result.sessionId,
+              sessionUrl: result.sessionUrl,
+              connectUrl: result.connectUrl,
+            }));
+          } else {
+            // LOCAL: no remote session metadata to set
+            setState((prev) => ({
+              ...prev,
+              isLoading: false,
+            }));
+          }
         } catch (error) {
           const errorMessage =
             error instanceof Error ? error.message : "Failed to create session";
@@ -205,7 +218,7 @@ export function useAgentStream({
         }
       }
 
-      if (cancelled || !currentSessionId) return;
+      if (cancelled || (!currentSessionId && !IS_LOCAL)) return;
 
       setState((prev) => ({
         ...prev,
@@ -214,10 +227,8 @@ export function useAgentStream({
       }));
 
       // Create EventSource for SSE
-      const params = new URLSearchParams({
-        sessionId: currentSessionId!,
-        goal,
-      });
+      const params = new URLSearchParams({ goal: goal! });
+      if (currentSessionId) params.set("sessionId", currentSessionId);
 
       const es = new EventSource(`/api/agent/stream?${params.toString()}`);
       eventSourceRef.current = es;

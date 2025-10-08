@@ -79,6 +79,13 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 EDGE_CONFIG=your_edge_config_url
 ```
 
+### Optional: Run Stagehand locally
+
+- Set `STAGEHAND_ENV=LOCAL` and `NEXT_PUBLIC_STAGEHAND_ENV=LOCAL` in `.env.local` (the sample file already shows these defaults).
+- For a specific Chrome build, set `STAGEHAND_CHROME_EXE` to the executable path or provide `STAGEHAND_CDP_URL` to reuse an existing debugging session.
+- Install browsers once with `pnpm exec playwright install chromium` if you prefer a custom Playwright build.
+- Start the dev server (`pnpm dev`) and the agent will launch a local Chrome window instead of provisioning a Browserbase session.
+
 ### 4. Start the development server
 ```bash
 pnpm dev
